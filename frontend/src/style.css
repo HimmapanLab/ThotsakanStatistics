@@ -48,8 +48,12 @@ html, body, #app {
 
 :root {
   --sidebar-transition-duration: 200ms;
+  /* Keep both widths equal to PANEL_COLLAPSED_WIDTH and DRAG_HANDLE_WIDTH in layout/layoutConstants.ts */
   --sidebar-collapsed-width: 40px;
   --drag-handle-width: 8px;
+  /* Widest the results column grows when the side panels are hidden: one cap for every tab,
+     chosen from screenshots at 1920px (tables keep values near their labels, plots stay about 3:1). */
+  --observation-max-width: 70rem;
 }
 
 .sidebar-transition {
@@ -90,8 +94,7 @@ html, body, #app {
   background: var(--color-bg-panel);
   padding: 16px;
 }
-.lab-settings { border-right: 1px solid var(--color-border); }
-.lab-notebook { border-left: 1px solid var(--color-border); }
+/* The drag handle beside each docked panel draws the divider; stacked mode sets its own borders below. */
 .lab-observation {
   flex: 1;
   min-width: 0;
@@ -99,14 +102,86 @@ html, body, #app {
   padding: 16px 20px;
   background: var(--color-bg-base);
 }
-.panel-collapse {
-  display: block;
-  margin: 0 0 12px auto;
-  font-size: 14px;
-  color: var(--color-text-muted);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
+.lab-observation > * {
+  max-width: var(--observation-max-width);
+  margin-inline: auto;
+}
+/* Title row at the top of a docked side panel. Sticky and flush with the panel edges,
+   so the negative offsets cancel the panel's 16px padding (as .analysis-actions does). */
+.panel-header {
+  position: sticky;
+  top: -16px;
+  z-index: 5;
+  min-height: 40px;
+  margin: -16px -16px 12px;
+  padding: 4px 8px;
+  background: var(--color-bg-panel);
+  border-bottom: 1px solid var(--color-border);
+}
+/* Outlines sit inside these so the panel's overflow doesn't clip them. */
+.panel-header-button:focus-visible { outline-offset: 0; }
+.panel-rail:focus-visible { outline-offset: -3px; }
+
+/* Drag handle: 8px in the layout, a 12px hit area through ::before, a 1px divider through ::after. */
+.drag-handle {
+  --drag-handle-hit: 12px;
+  --drag-handle-line: var(--color-border);
+  position: relative;
+  flex-shrink: 0;
+  width: var(--drag-handle-width);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+}
+.drag-handle::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  width: var(--drag-handle-hit);
+  transform: translateX(-50%);
+}
+.drag-handle::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--drag-handle-width) / 2 - 1px);
+  width: 1px;
+  background: var(--drag-handle-line);
+  transition: background-color 120ms ease;
+}
+.drag-handle-grip {
+  position: relative;
+  z-index: 1;
+  width: 4px;
+  height: 32px;
+  border-radius: 2px;
+  background: var(--drag-handle-line);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+.drag-handle:hover,
+.drag-handle:focus-visible,
+.drag-handle.is-dragging { --drag-handle-line: var(--color-accent); }
+.drag-handle:hover::after,
+.drag-handle:focus-visible::after,
+.drag-handle.is-dragging::after { width: 2px; }
+.drag-handle:hover .drag-handle-grip,
+.drag-handle:focus-visible .drag-handle-grip,
+.drag-handle.is-dragging .drag-handle-grip { opacity: 1; }
+.drag-handle:focus-visible { outline-offset: 0; }
+.drag-handle.is-dragging::before { background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
+/* Dragged past the minimum width: letting go here collapses the panel. */
+.drag-handle.is-snap { --drag-handle-line: var(--color-warning-text); }
+.drag-handle.is-snap::before { background: var(--color-warning-bg); }
+/* Touch screens have no hover: widen the hit area and keep the grip visible. */
+@media (pointer: coarse) {
+  .drag-handle { --drag-handle-hit: 24px; }
+  .drag-handle-grip { opacity: 0.7; }
 }
 .analysis-panel { min-width: 0; }
 .analysis-observation { min-width: 0; width: 100%; }
@@ -158,6 +233,7 @@ button:disabled { cursor: not-allowed; }
 
 @media (prefers-reduced-motion: reduce) {
   .sidebar-transition { transition: none; }
+  .drag-handle::after, .drag-handle-grip { transition: none; }
   .lab-bench .animate-spin, .lab-bench .animate-pulse { animation: none; }
 }
 
