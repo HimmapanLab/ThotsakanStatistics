@@ -78,6 +78,8 @@ python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 | `AUTH_COOKIE_SECURE` | no (`false`) | Set `true` behind HTTPS so the cookie is HTTPS-only |
 | `AUTH_DISABLED` | no (`false`) | **Dev only.** Skips login and treats everyone as a dev user. The UI shows an amber "Auth disabled (dev)" badge. Never use in production |
 | `DEMO_MODE` | no (`false`) | **Public demo only.** Skips login, shows a neutral "Demo" badge and applies the demo limits. Run it as a separate instance (see [Demo mode](#demo-mode)) |
+| `GUEST_ACCESS` | no (`false`) | **Events only, pending approval.** Visitors can enter the signed-in instance as guests from `/try` (see [Guest access](#guest-access)) |
+| `GUEST_SESSION_HOURS` | no (`2`) | Lifetime of one guest visit |
 
 `.env` also holds two non-auth Docker settings, `BASE_REGISTRY` and `WEB_PORT`; `.env.example` documents them.
 
@@ -133,11 +135,40 @@ With `DEMO_MODE=true` nobody signs in, no Google credentials are needed, and the
 
 `curl -s localhost:8081/api/auth/config` returns `"enabled":false,"demo":true`. Never set `DEMO_MODE` on the instance students sign in to.
 
+## Guest access
+
+> **Pending Irving's approval.** This lets visitors into the instance students sign in to, which reopens the
+> 2026-10-28 decision in `docs/decisions.md`. Leave `GUEST_ACCESS` off until that entry is approved.
+
+For a showcase poster, the instance students sign in to can also let visitors in **without a Google account**:
+
+```dotenv
+GUEST_ACCESS=true          # off by default
+GUEST_SESSION_HOURS=2      # how long one guest visit lasts
+SESSION_MEMORY_MB=1024     # defaults to 1024 when guests are on; raise it if students need more
+```
+
+- Visitors open **`https://<your-domain>/try`** (the poster's QR code). The app asks `POST /api/auth/guest` for a
+  guest session and opens straight away; the address then shows `/`. The sign-in screen also shows
+  **Continue as guest**, so a guest whose session ended can get back in.
+- Each guest gets its own random id (`guest-…`, never an email), a 2-hour HttpOnly session cookie, and the demo
+  upload cap (10 MB). Students keep their 12-hour sessions and normal limits.
+- Guests are re-checked on every request: turning `GUEST_ACCESS` off ends every guest session at once. A guest
+  cookie can never pass as a `@cmkl.ac.th` user.
+- All datasets on the server share `SESSION_MEMORY_MB`, so guests' uploads can push out the least recently used
+  datasets, students' included. That is why the cap defaults to 1024 MB when guests are on; set it to what the
+  server can hold.
+- With guests off, `/try` is just the normal sign-in page and `POST /api/auth/guest` answers 404.
+- Where nobody signs in anyway (`DEMO_MODE` or `AUTH_DISABLED`), guest access is ignored.
+
+`curl -s https://<your-domain>/api/auth/config` reports `"guest": true` while guests are allowed.
+
 ## Production checklist
 
 - Serve over **HTTPS**, add the HTTPS origin in Google Cloud, and set `AUTH_COOKIE_SECURE=true`.
 - Use a unique, random `AUTH_SECRET_KEY` per environment; inject it as a secret, not in the image. `.env` files are excluded from the Docker build contexts.
 - `AUTH_DISABLED` and `DEMO_MODE` must be `false`.
+- `GUEST_ACCESS` stays `false` except during an approved event; when it is on, set `SESSION_MEMORY_MB` deliberately.
 - Keep the backend at a **single uvicorn worker** (already the case): datasets are held in memory.
 - CI (`.github/workflows/docker.yml`) runs the compose smoke test with `AUTH_DISABLED=true` because it has no Google credentials; the auth gate itself is covered by `backend/tests/api/test_auth.py`.
 

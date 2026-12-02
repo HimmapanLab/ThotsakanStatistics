@@ -16,13 +16,28 @@ export interface AuthUser {
   email: string
   name: string
   picture: string
+  guest?: boolean
 }
 
 interface AuthConfig {
   enabled: boolean
   demo?: boolean
+  /** The server lets visitors in as guests (GUEST_ACCESS). */
+  guest?: boolean
   clientId: string
   allowedDomain: string
+}
+
+/** The link printed on the event poster's QR code: opening it enters as a guest, no sign-in. */
+export const GUEST_PATH = '/try'
+
+function onGuestLink(): boolean {
+  return window.location.pathname.replace(/\/+$/, '') === GUEST_PATH
+}
+
+/** Once in, show the app's normal address instead of the guest link. */
+function leaveGuestLink(): void {
+  if (onGuestLink()) window.history.replaceState(window.history.state, '', '/' + window.location.search + window.location.hash)
 }
 
 type Status = 'loading' | 'signedOut' | 'signedIn' | 'error'
@@ -33,6 +48,7 @@ interface AuthContextValue {
   config: AuthConfig | null
   error: string
   signIn: (googleCredential: string) => Promise<void>
+  continueAsGuest: () => Promise<void>
   signOut: () => Promise<void>
 }
 
@@ -46,6 +62,12 @@ async function errorDetail(res: Response): Promise<string> {
     // not JSON
   }
   return `Request failed (status ${res.status})`
+}
+
+/** Asks the server for a guest session; the user on success, otherwise the error to show. */
+async function requestGuest(): Promise<AuthUser | string> {
+  const res = await fetch('/api/auth/guest', { method: 'POST' })
+  return res.ok ? (await res.json() as AuthUser) : errorDetail(res)
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -69,6 +91,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (meRes.ok) {
           setUser(await meRes.json())
           setStatus('signedIn')
+          leaveGuestLink()
+        } else if (cfg.guest && onGuestLink()) {
+          const guest = await requestGuest()
+          if (cancelled) return
+          if (typeof guest === 'string') {
+            setError(guest)
+            setStatus('signedOut')
+          } else {
+            setUser(guest)
+            setStatus('signedIn')
+            leaveGuestLink()
+          }
         } else {
           setStatus('signedOut')
         }
@@ -114,6 +148,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('signedIn')
   }, [])
 
+  const continueAsGuest = useCallback(async () => {
+    setError('')
+    const guest = await requestGuest()
+    if (typeof guest === 'string') {
+      setError(guest)
+      return
+    }
+    setUser(guest)
+    setStatus('signedIn')
+    leaveGuestLink()
+  }, [])
+
   const signOut = useCallback(async () => {
     await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
     window.google?.accounts.id.disableAutoSelect()
@@ -123,8 +169,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo(
-    () => ({ status, user, config, error, signIn, signOut }),
-    [status, user, config, error, signIn, signOut],
+    () => ({ status, user, config, error, signIn, continueAsGuest, signOut }),
+    [status, user, config, error, signIn, continueAsGuest, signOut],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

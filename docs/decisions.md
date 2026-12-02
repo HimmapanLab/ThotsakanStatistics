@@ -63,6 +63,17 @@ together (1 GB by default, least recently used dropped first), and nginx limits 
 and left an open server with no limits.
 *Where:* `docs/AUTH.md` (Demo mode), `.env.demo.example`.
 
+### Guest access from the showcase poster — 2026-12-02 (PROPOSED, pending Irving's approval)
+**Not in effect until Irving approves this entry; until then the 2026-10-28 entry above stands.**
+Proposed by Beam: visitors who scan the showcase poster's QR code open `/try` on the instance students sign in
+to and enter as guests, with no Google account. Guest access is a switch (`GUEST_ACCESS`, off by default) turned
+on only for an event. Each guest gets a random id, a 2-hour session and the demo upload cap (10 MB); the server's
+memory for datasets is capped (1 GB by default) while guests are on. Turning the switch off ends every guest
+session at once. This reopens the 2026-10-28 decision, which kept visitors on a separate demo instance.
+*Why:* one address on the poster, and visitors need not sign up; the separate demo instance would need its own
+deployment and URL for each event.
+*Where:* `docs/AUTH.md` (Guest access), branch `feat/guest-access`.
+
 ---
 
 ## How results appear

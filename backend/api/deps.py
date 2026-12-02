@@ -1,8 +1,10 @@
+from dataclasses import replace
+
 from fastapi import Depends, HTTPException, Request, status, Header
 import pandas as pd
 from typing import Annotated
 
-from config import Settings, get_settings
+from config import DEMO_MAX_UPLOAD_MB, Settings, get_settings
 from services.auth import SESSION_COOKIE, User, read_session_token
 from sessions.store import get_session
 
@@ -18,6 +20,13 @@ def require_user(request: Request, settings: Settings = Depends(get_settings)) -
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in with your CMKL Google account.")
     return user
+
+
+def settings_for_user(user: User = Depends(require_user), settings: Settings = Depends(get_settings)) -> Settings:
+    """The settings that apply to this request: a guest gets the demo upload cap."""
+    if user.guest:
+        return replace(settings, max_upload_mb=min(settings.max_upload_mb, DEMO_MAX_UPLOAD_MB))
+    return settings
 
 
 # We will read session_id from the 'x-session-id' header

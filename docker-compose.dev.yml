@@ -28,6 +28,8 @@ services:
       DEMO_MODE: ${DEMO_MODE:-false}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-}
       SESSION_MEMORY_MB: ${SESSION_MEMORY_MB:-}
+      GUEST_ACCESS: ${GUEST_ACCESS:-false}
+      GUEST_SESSION_HOURS: ${GUEST_SESSION_HOURS:-2}
     command: sh dev-start.sh
     ports:
       - "8097:8000"

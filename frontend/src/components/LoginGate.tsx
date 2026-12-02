@@ -57,6 +57,24 @@ function GoogleButton({ clientId, domain }: { clientId: string; domain: string }
   )
 }
 
+/** Shown only while the server lets visitors in (GUEST_ACCESS), so a guest whose session ended can get back in. */
+function GuestButton() {
+  const { continueAsGuest } = useAuth()
+  return (
+    <div className="mt-6 pt-5 border-t border-[var(--color-border)]">
+      <button
+        type="button"
+        onClick={() => { void continueAsGuest() }}
+        className="w-full px-4 py-2 rounded-full border border-[var(--color-border)] text-sm font-medium
+          text-[var(--color-text)] hover:bg-[var(--color-bg-hover,rgba(0,0,0,0.04))] transition-colors"
+      >
+        Continue as guest
+      </button>
+      <p className="text-xs text-[var(--color-text-muted)] mt-2">No account needed. Smaller uploads and a shorter session.</p>
+    </div>
+  )
+}
+
 /** Renders children only for a signed-in user; otherwise the Google sign-in screen. */
 export default function LoginGate({ children }: { children: ReactNode }) {
   const { status, config, error } = useAuth()
@@ -85,6 +103,7 @@ export default function LoginGate({ children }: { children: ReactNode }) {
         </p>
         {config && <GoogleButton clientId={config.clientId} domain={config.allowedDomain} />}
         {error && <p role="alert" className="text-sm text-red-400 mt-4">{error}</p>}
+        {config?.guest && <GuestButton />}
       </div>
     </Centered>
   )

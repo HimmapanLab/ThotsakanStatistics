@@ -54,7 +54,10 @@ export default function LogoBar() {
         )}
         {user && config?.enabled && (
           <div className="flex items-center gap-2 text-xs text-[var(--color-text-muted)]">
-            <span className="hidden sm:inline" title={user.email}>{user.name || user.email}</span>
+            {user.guest
+              ? <span className="px-2 py-1 rounded font-medium border border-[var(--color-border)]"
+                  title="Guest visit: no sign-in. Smaller uploads and a shorter session.">Guest</span>
+              : <span className="hidden sm:inline" title={user.email}>{user.name || user.email}</span>}
             <button
               onClick={() => { void signOut() }}
               className="px-2 py-1 rounded border border-[var(--color-border)] hover:text-[var(--color-text)] transition-colors"
