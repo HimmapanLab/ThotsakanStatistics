@@ -1,9 +1,11 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocalStorageState } from '../hooks/useLocalStorageState'
 import { useResizablePanel } from '../hooks/useResizablePanel'
 import { useSidebarKeyboard } from '../hooks/useSidebarKeyboard'
 import DragHandle from '../components/DragHandle'
 import CollapsedRail from '../components/CollapsedRail'
+import PanelHeader from '../components/PanelHeader'
+import { PANEL_COLLAPSED_WIDTH, PANEL_CONSTRAINTS, PANEL_IDS, PANEL_LABELS } from './layoutConstants'
 
 // ── Persisted state shape ──────────────────────────────────────────────────────
 
@@ -15,8 +17,8 @@ interface SidebarState {
 }
 
 const DEFAULTS: SidebarState = {
-  leftWidth: 280,
-  rightWidth: 320,
+  leftWidth: PANEL_CONSTRAINTS.left.defaultWidth,
+  rightWidth: PANEL_CONSTRAINTS.right.defaultWidth,
   leftCollapsed: false,
   rightCollapsed: false,
 }
@@ -31,10 +33,10 @@ function isValidSidebarState(v: unknown): v is SidebarState {
     typeof o.rightCollapsed === 'boolean' &&
     isFinite(o.leftWidth) &&
     isFinite(o.rightWidth) &&
-    o.leftWidth >= 200 &&
-    o.leftWidth <= 400 &&
-    o.rightWidth >= 240 &&
-    o.rightWidth <= 480
+    o.leftWidth >= PANEL_CONSTRAINTS.left.minWidth &&
+    o.leftWidth <= PANEL_CONSTRAINTS.left.maxWidth &&
+    o.rightWidth >= PANEL_CONSTRAINTS.right.minWidth &&
+    o.rightWidth <= PANEL_CONSTRAINTS.right.maxWidth
   )
 }
 
@@ -49,12 +51,41 @@ interface LabBenchProps {
 export default function LabBench({ controls, observation, notebook }: LabBenchProps) {
   const containerElRef = useRef<HTMLDivElement | null>(null)
   const [stacked, setStacked] = useState(() => window.matchMedia('(max-width: 1199px)').matches)
+  // Measured width of the bench; 0 until measured (and in jsdom), which leaves the panels unclamped
+  const [benchWidth, setBenchWidth] = useState(0)
 
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1199px)')
     const update = () => setStacked(media.matches)
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
+  }, [])
+
+  // Read before paint so saved widths are clamped to the real width on the first frame.
+  useLayoutEffect(() => {
+    const bench = containerElRef.current
+    if (!bench || typeof ResizeObserver === 'undefined') return
+    const measure = () => setBenchWidth(bench.offsetWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(bench)
+    return () => observer.disconnect()
+  }, [])
+
+  // Plotly listens to window resize, while sidebar resizing changes only its container.
+  // At most one notification per frame, so a drag doesn't re-layout every chart on every pixel.
+  const resizeFrameRef = useRef(0)
+  const notifyPlots = useCallback(() => {
+    if (resizeFrameRef.current) return
+    resizeFrameRef.current = requestAnimationFrame(() => {
+      resizeFrameRef.current = 0
+      window.dispatchEvent(new Event('resize'))
+    })
+  }, [])
+
+  useEffect(() => () => {
+    cancelAnimationFrame(resizeFrameRef.current)
+    resizeFrameRef.current = 0
   }, [])
 
   useEffect(() => {
@@ -64,13 +95,12 @@ export default function LabBench({ controls, observation, notebook }: LabBenchPr
     const observer = new ResizeObserver(([entry]) => {
       if (entry.contentRect.width === previousWidth) return
       previousWidth = entry.contentRect.width
-      // Plotly listens to window resize, while sidebar resizing changes only
-      // its container. Notify it without remounting charts or their settings.
-      window.dispatchEvent(new Event('resize'))
+      // Notify without remounting charts or their settings.
+      notifyPlots()
     })
     observer.observe(observation)
     return () => observer.disconnect()
-  }, [])
+  }, [notifyPlots])
 
   // 1. Persisted sidebar widths + collapsed states
   const [state, setState] = useLocalStorageState<SidebarState>({
@@ -87,34 +117,37 @@ export default function LabBench({ controls, observation, notebook }: LabBenchPr
     (c: boolean) => setState((p) => ({ ...p, rightCollapsed: c })),
     [setState],
   )
+  const commitLeftWidth = useCallback(
+    (w: number) => setState((p) => (p.leftWidth === w ? p : { ...p, leftWidth: w })),
+    [setState],
+  )
+  const commitRightWidth = useCallback(
+    (w: number) => setState((p) => (p.rightWidth === w ? p : { ...p, rightWidth: w })),
+    [setState],
+  )
 
   // 2. Resizable panels
   const leftPanel = useResizablePanel({
-    constraints: { minWidth: 200, maxWidth: 400, defaultWidth: state.leftWidth },
+    constraints: PANEL_CONSTRAINTS.left,
+    initialWidth: state.leftWidth,
     side: 'right',
     collapsed: state.leftCollapsed,
     onCollapsedChange: setLeftCollapsed,
-    containerRef: containerElRef,
-    otherPanelWidth: state.rightCollapsed ? 40 : state.rightWidth,
+    onWidthCommit: commitLeftWidth,
+    containerWidth: benchWidth,
+    otherPanelWidth: state.rightCollapsed ? PANEL_COLLAPSED_WIDTH : state.rightWidth,
   })
 
   const rightPanel = useResizablePanel({
-    constraints: { minWidth: 240, maxWidth: 480, defaultWidth: state.rightWidth },
+    constraints: PANEL_CONSTRAINTS.right,
+    initialWidth: state.rightWidth,
     side: 'left',
     collapsed: state.rightCollapsed,
     onCollapsedChange: setRightCollapsed,
-    containerRef: containerElRef,
-    otherPanelWidth: state.leftCollapsed ? 40 : state.leftWidth,
+    onWidthCommit: commitRightWidth,
+    containerWidth: benchWidth,
+    otherPanelWidth: state.leftCollapsed ? PANEL_COLLAPSED_WIDTH : state.leftWidth,
   })
-
-  // Sync expanded widths back to persisted state when drag ends
-  // (We check on every render; only writes when width actually changed)
-  if (!leftPanel.isDragging && leftPanel.width !== state.leftWidth && !state.leftCollapsed) {
-    setState((p) => ({ ...p, leftWidth: leftPanel.width }))
-  }
-  if (!rightPanel.isDragging && rightPanel.width !== state.rightWidth && !state.rightCollapsed) {
-    setState((p) => ({ ...p, rightWidth: rightPanel.width }))
-  }
 
   // 3. Keyboard shortcuts
   useSidebarKeyboard({
@@ -124,6 +157,14 @@ export default function LabBench({ controls, observation, notebook }: LabBenchPr
   })
 
   const anyDragging = leftPanel.isDragging || rightPanel.isDragging
+
+  // One closing notification when a drag ends, so charts settle at the final width.
+  const wasDraggingRef = useRef(false)
+  useEffect(() => {
+    if (wasDraggingRef.current && !anyDragging) notifyPlots()
+    wasDraggingRef.current = anyDragging
+  }, [anyDragging, notifyPlots])
+
   const leftHidden = !stacked && state.leftCollapsed
   const rightHidden = !stacked && state.rightCollapsed
 
@@ -133,30 +174,30 @@ export default function LabBench({ controls, observation, notebook }: LabBenchPr
       {anyDragging && <div className="drag-overlay" />}
 
       {/* ── Left sidebar ── */}
-      {leftHidden && (
-        <CollapsedRail side="left" label="Controls" onExpand={() => setLeftCollapsed(false)} />
-      )}
+      {leftHidden && <CollapsedRail side="left" onExpand={() => setLeftCollapsed(false)} />}
         <aside
-          id="lab-settings"
-          aria-label="Analysis settings"
+          id={PANEL_IDS.left}
+          aria-label={PANEL_LABELS.left.region}
           hidden={leftHidden}
           style={{ width: stacked ? undefined : leftPanel.width }}
           className={`lab-settings
             ${leftPanel.shouldTransition ? 'sidebar-transition' : ''}`}
         >
-          {!stacked && <button type="button" onClick={() => setLeftCollapsed(true)} aria-controls="lab-settings" aria-expanded="true" className="panel-collapse">Hide settings</button>}
-          {stacked && <h2 className="text-base font-semibold mb-4">Settings</h2>}
+          {stacked
+            ? <h2 className="text-base font-semibold mb-4">{PANEL_LABELS.left.title}</h2>
+            : <PanelHeader side="left" onHide={() => setLeftCollapsed(true)} />}
           {controls}
         </aside>
 
       {/* Left drag handle */}
       {!stacked && !state.leftCollapsed && (
-        <DragHandle {...leftPanel.handleProps} aria-label="Resize settings" onKeyDown={(event) => {
-          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-            event.preventDefault()
-            leftPanel.setWidth(leftPanel.width + (event.key === 'ArrowRight' ? 16 : -16))
-          } else if (event.key === 'Enter') setLeftCollapsed(true)
-        }} isDragging={leftPanel.isDragging} inSnapZone={leftPanel.inSnapZone} />
+        <DragHandle
+          {...leftPanel.handleProps}
+          aria-label={`Resize ${PANEL_LABELS.left.title.toLowerCase()}`}
+          aria-controls={PANEL_IDS.left}
+          isDragging={leftPanel.isDragging}
+          inSnapZone={leftPanel.inSnapZone}
+        />
       )}
 
       {/* ── Center ── */}
@@ -166,28 +207,28 @@ export default function LabBench({ controls, observation, notebook }: LabBenchPr
 
       {/* Right drag handle */}
       {!stacked && !state.rightCollapsed && (
-        <DragHandle {...rightPanel.handleProps} aria-label="Resize notebook" onKeyDown={(event) => {
-          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-            event.preventDefault()
-            rightPanel.setWidth(rightPanel.width + (event.key === 'ArrowLeft' ? 16 : -16))
-          } else if (event.key === 'Enter') setRightCollapsed(true)
-        }} isDragging={rightPanel.isDragging} inSnapZone={rightPanel.inSnapZone} />
+        <DragHandle
+          {...rightPanel.handleProps}
+          aria-label={`Resize ${PANEL_LABELS.right.title.toLowerCase()}`}
+          aria-controls={PANEL_IDS.right}
+          isDragging={rightPanel.isDragging}
+          inSnapZone={rightPanel.inSnapZone}
+        />
       )}
 
       {/* ── Right sidebar ── */}
-      {rightHidden && (
-        <CollapsedRail side="right" label="Notebook" onExpand={() => setRightCollapsed(false)} />
-      )}
+      {rightHidden && <CollapsedRail side="right" onExpand={() => setRightCollapsed(false)} />}
         <aside
-          id="lab-notebook"
-          aria-label="Analysis notebook"
+          id={PANEL_IDS.right}
+          aria-label={PANEL_LABELS.right.region}
           hidden={rightHidden}
           style={{ width: stacked ? undefined : rightPanel.width }}
           className={`lab-notebook
             ${rightPanel.shouldTransition ? 'sidebar-transition' : ''}`}
         >
-          {!stacked && <button type="button" onClick={() => setRightCollapsed(true)} aria-controls="lab-notebook" aria-expanded="true" className="panel-collapse">Hide notebook</button>}
-          {stacked && <h2 className="text-base font-semibold mb-4">Notebook</h2>}
+          {stacked
+            ? <h2 className="text-base font-semibold mb-4">{PANEL_LABELS.right.title}</h2>
+            : <PanelHeader side="right" onHide={() => setRightCollapsed(true)} />}
           {notebook}
         </aside>
     </div>

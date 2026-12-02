@@ -5,7 +5,8 @@ import io
 import os
 from pathlib import Path
 
-from config import Settings, get_settings
+from api.deps import settings_for_user
+from config import Settings
 from sessions.store import set_session
 
 MB = 1024 * 1024
@@ -28,7 +29,7 @@ def _read_numbers_as_numbers(df: pd.DataFrame) -> pd.DataFrame:
 
 
 @router.post("/upload")
-async def upload_dataset(file: UploadFile = File(...), settings: Settings = Depends(get_settings)):
+async def upload_dataset(file: UploadFile = File(...), settings: Settings = Depends(settings_for_user)):
     if not file.filename.endswith('.csv'):
         raise HTTPException(status_code=400, detail="Only CSV files are supported")
 

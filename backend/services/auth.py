@@ -4,6 +4,7 @@ Flow: the browser gets a Google ID token, we verify it (signature, audience,
 expiry, verified email, allowed domain) and answer with an HttpOnly cookie
 holding a short-lived signed JWT of our own.
 """
+import secrets
 import time
 from dataclasses import dataclass
 
@@ -26,6 +27,7 @@ class User:
     email: str
     name: str = ""
     picture: str = ""
+    guest: bool = False
 
 
 def is_allowed_email(email: str, domain: str) -> bool:
@@ -64,6 +66,20 @@ def issue_session_token(user: User, settings: Settings) -> str:
     )
 
 
+def issue_guest_token(settings: Settings) -> tuple[str, User]:
+    """A short session for one visitor. Each guest gets its own random id (never an email), so guests
+    never share datasets and a guest token can never pass the allowed-domain check."""
+    guest = User(email=f"guest-{secrets.token_hex(8)}", name="Guest", guest=True)
+    now = int(time.time())
+    token = jwt.encode(
+        {"iss": _ISSUER, "sub": guest.email, "name": guest.name, "guest": True,
+         "iat": now, "exp": now + settings.guest_hours * 3600},
+        settings.secret_key,
+        algorithm="HS256",
+    )
+    return token, guest
+
+
 def read_session_token(token: str, settings: Settings) -> User | None:
     try:
         claims = jwt.decode(
@@ -72,6 +88,12 @@ def read_session_token(token: str, settings: Settings) -> User | None:
         )
     except jwt.PyJWTError:
         return None
+    if claims.get("guest") is True:
+        # Re-checked on every request: turning GUEST_ACCESS off ends every guest session at once.
+        sub = str(claims["sub"])
+        if not settings.guests_allowed or not sub.startswith("guest-"):
+            return None
+        return User(email=sub, name="Guest", guest=True)
     email = str(claims["sub"])
     # Re-check on every request so narrowing AUTH_ALLOWED_DOMAIN takes effect immediately.
     if not is_allowed_email(email, settings.allowed_domain):

@@ -31,6 +31,21 @@ it('shows a neutral Demo badge, not the development warning, in demo mode', asyn
   expect(text).not.toContain('Auth disabled')
 })
 
+it('labels a guest visit as Guest next to Sign out', async () => {
+  const signedIn = { ...auth, user: { email: 'guest-ab12', name: 'Guest', picture: '', guest: true },
+    config: { ...auth.config, enabled: true } }
+  const saved = { ...auth }
+  Object.assign(auth, signedIn)
+  try {
+    const text = await renderText()
+    expect(text).toContain('Guest')
+    expect(text).toContain('Sign out')
+    expect(text).not.toContain('guest-ab12')  // the random guest id is never shown
+  } finally {
+    Object.assign(auth, saved)
+  }
+})
+
 it('keeps the development warning when login is only disabled', async () => {
   const text = await renderText()
   expect(text).toContain('Auth disabled (dev)')

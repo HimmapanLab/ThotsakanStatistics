@@ -8,11 +8,13 @@ interface DragHandleProps {
   'aria-valuenow'?: number
   'aria-valuemin'?: number
   'aria-valuemax'?: number
+  'aria-controls'?: string
   tabIndex?: number
   'aria-label'?: string
   onKeyDown?: (event: React.KeyboardEvent) => void
 }
 
+// Look and hit area live in style.css (.drag-handle); the state classes below switch them.
 export default function DragHandle({
   isDragging,
   inSnapZone = false,
@@ -25,28 +27,9 @@ export default function DragHandle({
       onPointerDown={onPointerDown}
       onDoubleClick={onDoubleClick}
       {...aria}
-      className={`
-        shrink-0 w-[var(--drag-handle-width)] cursor-col-resize
-        flex items-center justify-center select-none touch-none
-        group transition-colors
-        ${isDragging && inSnapZone
-          ? 'bg-red-500/10'
-          : isDragging
-          ? 'bg-[var(--color-accent)]/10'
-          : 'hover:bg-white/5'}
-      `}
+      className={`drag-handle ${isDragging ? 'is-dragging' : ''} ${isDragging && inSnapZone ? 'is-snap' : ''}`}
     >
-      {/* Visible line */}
-      <div
-        className={`
-          w-[2px] h-8 rounded-full transition-colors
-          ${isDragging && inSnapZone
-            ? 'bg-red-500'
-            : isDragging
-            ? 'bg-[var(--color-accent)]'
-            : 'bg-[var(--color-border-md)] group-hover:bg-[var(--color-accent)]/50'}
-        `}
-      />
+      <span className="drag-handle-grip" aria-hidden="true" />
     </div>
   )
 }

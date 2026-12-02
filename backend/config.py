@@ -29,6 +29,9 @@ def _megabytes(name: str, default: int) -> int:
 DEMO_MAX_UPLOAD_MB = 10
 DEMO_SESSION_MEMORY_MB = 1024
 MAX_UPLOAD_MB = 100  # matches nginx's default client_max_body_size
+# Guest access (a visitor scans the event poster) lets anyone in without signing in, so guests get the demo
+# upload cap, a short session, and the whole server gets the demo memory cap unless SESSION_MEMORY_MB is set.
+GUEST_SESSION_HOURS = 2
 
 
 @dataclass(frozen=True)
@@ -42,6 +45,13 @@ class Settings:
     demo_mode: bool = False
     max_upload_mb: int = MAX_UPLOAD_MB
     session_memory_mb: int = 0  # 0 = no limit on the datasets held in memory
+    guest_access: bool = False  # signed-in instance also lets visitors in as guests (POST /api/auth/guest)
+    guest_hours: int = GUEST_SESSION_HOURS
+
+    @property
+    def guests_allowed(self) -> bool:
+        """Guests only make sense where everyone else has to sign in."""
+        return self.guest_access and self.login_required
 
     @property
     def login_required(self) -> bool:
@@ -51,6 +61,7 @@ class Settings:
 @lru_cache
 def get_settings() -> Settings:
     demo = _flag("DEMO_MODE")
+    guest = _flag("GUEST_ACCESS")
     return Settings(
         auth_disabled=_flag("AUTH_DISABLED"),
         google_client_id=os.getenv("GOOGLE_CLIENT_ID", "").strip(),
@@ -60,7 +71,9 @@ def get_settings() -> Settings:
         cookie_secure=_flag("AUTH_COOKIE_SECURE"),
         demo_mode=demo,
         max_upload_mb=_megabytes("MAX_UPLOAD_MB", DEMO_MAX_UPLOAD_MB if demo else MAX_UPLOAD_MB),
-        session_memory_mb=_megabytes("SESSION_MEMORY_MB", DEMO_SESSION_MEMORY_MB if demo else 0),
+        session_memory_mb=_megabytes("SESSION_MEMORY_MB", DEMO_SESSION_MEMORY_MB if demo or guest else 0),
+        guest_access=guest,
+        guest_hours=int(os.getenv("GUEST_SESSION_HOURS", str(GUEST_SESSION_HOURS)) or GUEST_SESSION_HOURS),
     )
 
 

@@ -1,46 +1,44 @@
+import PanelEdgeIcon from './PanelEdgeIcon'
+import { PANEL_IDS, PANEL_LABELS, PANEL_SHORTCUTS } from '../layout/layoutConstants'
+
 interface CollapsedRailProps {
   side: 'left' | 'right'
-  label: string
   onExpand: () => void
 }
 
-export default function CollapsedRail({ side, label, onExpand }: CollapsedRailProps) {
+// The whole rail is one button, so the full strip is the touch target.
+export default function CollapsedRail({ side, onExpand }: CollapsedRailProps) {
   const isLeft = side === 'left'
+  const labels = PANEL_LABELS[side]
 
   return (
-    <div
+    <button
+      type="button"
+      onClick={onExpand}
+      aria-label={labels.show}
+      aria-controls={PANEL_IDS[side]}
+      aria-expanded="false"
+      title={`${labels.show} (${PANEL_SHORTCUTS[side]})`}
       className={`
-        shrink-0 flex flex-col items-center py-3 gap-3
+        panel-rail shrink-0 flex flex-col items-center py-3 gap-3 min-h-[44px]
         bg-[var(--color-bg-panel)]
         ${isLeft ? 'border-r' : 'border-l'} border-[var(--color-border)]
+        text-[var(--color-text-muted)] hover:text-[var(--color-text)]
+        hover:bg-[var(--color-bg-hover)] transition-colors
       `}
       style={{ width: 'var(--sidebar-collapsed-width)' }}
     >
-      {/* Expand button */}
-      <button
-        type="button"
-        aria-label={`Show ${label.toLowerCase()}`}
-        aria-expanded="false"
-        aria-controls={isLeft ? 'lab-settings' : 'lab-notebook'}
-        onClick={onExpand}
-        className="w-7 h-7 flex items-center justify-center rounded
-          text-[var(--color-text-muted)] hover:text-[var(--color-text)]
-          hover:bg-white/10 transition-colors cursor-pointer text-xs"
-        title={`Expand ${label}`}
-      >
-        {isLeft ? '>' : '<'}
-      </button>
+      <PanelEdgeIcon side={side} hiding={false} />
 
       {/* Vertical label */}
       <span
         className={`
-          sidebar-rail-text text-xs tracking-widest uppercase
-          text-[var(--color-text-muted)] select-none
+          sidebar-rail-text text-xs tracking-widest uppercase select-none
           ${isLeft ? 'rotate-180' : ''}
         `}
       >
-        {label}
+        {labels.title}
       </span>
-    </div>
+    </button>
   )
 }
